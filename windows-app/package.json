@@ -1,0 +1,1 @@
+{"name":"sand-admin-desktop","version":"1.0.0","description":"SAND admin panel desktop app","main":"main.js","author":"SAND","license":"UNLICENSED","private":true,"dependencies":{"@electron/packager":"^18.3.6","electron":"^33.2.1"}}
