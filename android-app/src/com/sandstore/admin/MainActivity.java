@@ -2,6 +2,7 @@ package com.sandstore.admin;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
@@ -10,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.Gravity;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -19,8 +21,16 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class MainActivity extends Activity {
 
@@ -30,7 +40,14 @@ public class MainActivity extends Activity {
     private ProgressBar bar;
     private ValueCallback<Uri[]> filePathCallback;
     private static final int FILE_REQ = 1001;
+    private static final String VERSION = "1.0.1";
+    private static final String RELEASES = "https://api.github.com/repos/bcashapp-mm625/sand-admin-app/releases/latest";
     private long pausedAt = 0;
+    private Dialog dlDialog;
+    private ProgressBar dlBar;
+    private TextView dlText;
+    private volatile boolean downloading = false;
+    private File readyApk = null;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -135,6 +152,7 @@ public class MainActivity extends Activity {
         } else {
             web.loadUrl(HOME);
         }
+        checkUpdate();
     }
 
     @Override
@@ -145,12 +163,250 @@ public class MainActivity extends Activity {
             web.reload();
         }
         pausedAt = 0;
+        if (readyApk != null && readyApk.exists() && canInstall()) install(readyApk);
     }
 
     @Override
     protected void onPause() {
         pausedAt = System.currentTimeMillis();
         super.onPause();
+    }
+
+    private void checkUpdate() {
+        new Thread(new Runnable() {
+            public void run() {
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL(RELEASES).openConnection();
+                    c.setConnectTimeout(8000);
+                    c.setReadTimeout(8000);
+                    c.setRequestProperty("Accept", "application/vnd.github+json");
+                    if (c.getResponseCode() != 200) return;
+                    BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = r.readLine()) != null) sb.append(line);
+                    r.close();
+                    String body = sb.toString();
+                    String tag = grab(body, "\"tag_name\":\"", "\"");
+                    String url = grab(body, "\"browser_download_url\":\"", "\"");
+                    if (tag == null || url == null) return;
+                    if (!url.endsWith(".apk")) return;
+                    final String tv = tag.replace("v", "").trim();
+                    final String dl = url.replace("\\/", "/");
+                    if (cmp(tv, VERSION) <= 0) return;
+                    runOnUiThread(new Runnable() {
+                        public void run() { offerUpdate(tv, dl); }
+                    });
+                } catch (Exception e) {
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    private static String grab(String s, String a, String b) {
+        int i = s.indexOf(a);
+        if (i < 0) return null;
+        int j = s.indexOf(b, i + a.length());
+        if (j < 0) return null;
+        return s.substring(i + a.length(), j);
+    }
+
+    private static int cmp(String a, String b) {
+        String[] x = a.split("\\."), y = b.split("\\.");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            int p = i < x.length ? num(x[i]) : 0;
+            int q = i < y.length ? num(y[i]) : 0;
+            if (p != q) return p - q;
+        }
+        return 0;
+    }
+
+    private static int num(String s) {
+        try { return Integer.parseInt(s.replaceAll("[^0-9]", "")); } catch (Exception e) { return 0; }
+    }
+
+    private void offerUpdate(final String ver, final String url) {
+        if (isFinishing()) return;
+        new AlertDialog.Builder(this)
+            .setTitle("نسخة جديدة من التطبيق")
+            .setMessage("فيه نسخة " + ver + " متاحة. هنزّلها ونثبّتها هنا من غير ما تخرج من التطبيق.")
+            .setPositiveButton("نزّل وثبّت", new android.content.DialogInterface.OnClickListener() {
+                public void onClick(android.content.DialogInterface d, int w) {
+                    startDownload(url);
+                }
+            })
+            .setNegativeButton("بعدين", null)
+            .show();
+    }
+
+    private boolean canInstall() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            try { return getPackageManager().canRequestPackageInstalls(); } catch (Exception e) { return true; }
+        }
+        return true;
+    }
+
+    private void askInstallPermission() {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS));
+            } catch (Exception e2) { }
+        }
+    }
+
+    private void install(File f) {
+        if (!canInstall()) { askInstallPermission(); return; }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(ApkProvider.uriFor(f.getName()), "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            readyApk = null;
+        } catch (Exception e) {
+            showDownloadFailed("مقدرتش أفتح المثبّت. جرّب تاني.");
+        }
+    }
+
+    private void showDownloadFailed(final String msg) {
+        downloading = false;
+        if (dlDialog != null) { try { dlDialog.dismiss(); } catch (Exception e) { } dlDialog = null; }
+        if (isFinishing()) return;
+        new AlertDialog.Builder(this)
+            .setTitle("التحميل مكتملش")
+            .setMessage(msg)
+            .setPositiveButton("جرّب تاني", new android.content.DialogInterface.OnClickListener() {
+                public void onClick(android.content.DialogInterface d, int w) { startDownload(lastUrl); }
+            })
+            .setNegativeButton("بعدين", null)
+            .show();
+    }
+
+    private String lastUrl = null;
+
+    private void startDownload(final String url) {
+        if (downloading) return;
+        downloading = true;
+        lastUrl = url;
+        showProgress("بيتم تحميل التحديث…", 0, 0);
+
+        new Thread(new Runnable() {
+            public void run() {
+                HttpURLConnection c = null;
+                InputStream in = null;
+                FileOutputStream out = null;
+                File tmp = new File(getCacheDir(), "sand-update.apk");
+                File part = new File(getCacheDir(), "sand-update.part");
+                try {
+                    if (part.exists()) part.delete();
+                    c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(30000);
+                    c.setRequestProperty("Accept", "application/octet-stream");
+                    c.setInstanceFollowRedirects(true);
+                    int code = c.getResponseCode();
+                    if (code != 200) throw new Exception("http " + code);
+                    final long total = c.getContentLength();
+                    in = c.getInputStream();
+                    out = new FileOutputStream(part);
+                    byte[] buf = new byte[16384];
+                    long got = 0;
+                    int n;
+                    int lastPct = -1;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        got += n;
+                        if (total > 0) {
+                            final int pct = (int) (got * 100 / total);
+                            if (pct != lastPct) {
+                                lastPct = pct;
+                                final String kb = (got / 1024) + " / " + (total / 1024) + " كيلوبايت";
+                                runOnUiThread(new Runnable() {
+                                    public void run() { showProgress("بيتم تحميل التحديث…", pct, 0); if (dlText != null) dlText.setText("بيتم تحميل التحديث…  " + pct + "%\n" + kb); }
+                                });
+                            }
+                        }
+                    }
+                    out.flush();
+                    out.close();
+                    out = null;
+                    in.close();
+                    in = null;
+                    if (part.length() < 1000) throw new Exception("short file");
+                    if (tmp.exists()) tmp.delete();
+                    if (!part.renameTo(tmp)) throw new Exception("rename failed");
+                    final File done = tmp;
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            downloading = false;
+                            if (dlText != null) dlText.setText("خلص التحميل. جاري التثبيت…");
+                            if (dlBar != null) dlBar.setProgress(100);
+                            readyApk = done;
+                            if (canInstall()) {
+                                if (dlDialog != null) { try { dlDialog.dismiss(); } catch (Exception e) { } dlDialog = null; }
+                                install(done);
+                            } else {
+                                if (dlDialog != null) { try { dlDialog.dismiss(); } catch (Exception e) { } dlDialog = null; }
+                                new AlertDialog.Builder(MainActivity.this)
+                                    .setTitle("محتاج إذن التثبيت")
+                                    .setMessage("فعّل «السماح من هذا المصدر» لتطبيق سند، وبعدها هنثبّت التحديث لوحده.")
+                                    .setPositiveButton("افتح الإعدادات", new android.content.DialogInterface.OnClickListener() {
+                                        public void onClick(android.content.DialogInterface d, int w) { askInstallPermission(); }
+                                    })
+                                    .setNegativeButton("بعدين", null)
+                                    .show();
+                            }
+                        }
+                    });
+                } catch (Exception e) {
+                    final String m = e.getMessage() == null ? "" : e.getMessage();
+                    runOnUiThread(new Runnable() {
+                        public void run() { showDownloadFailed("التحميل وقف (" + m + "). اتأكد من النت وجرّب تاني."); }
+                    });
+                } finally {
+                    try { if (out != null) out.close(); } catch (Exception e) { }
+                    try { if (in != null) in.close(); } catch (Exception e) { }
+                    if (c != null) c.disconnect();
+                    downloading = false;
+                }
+            }
+        }).start();
+    }
+
+    private void showProgress(String msg, int pct, int unused) {
+        if (isFinishing()) return;
+        if (dlDialog != null) {
+            if (dlText != null) dlText.setText(msg);
+            if (dlBar != null && pct > 0) dlBar.setProgress(pct);
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(18), dp(22), dp(8));
+        dlText = new TextView(this);
+        dlText.setText(msg);
+        dlText.setTextSize(15);
+        dlText.setGravity(Gravity.CENTER);
+        dlText.setPadding(0, 0, 0, dp(14));
+        box.addView(dlText);
+        dlBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        dlBar.setMax(100);
+        dlBar.setProgress(pct);
+        box.addView(dlBar, new LinearLayout.LayoutParams(-1, dp(10)));
+        Dialog d = new Dialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        d.setContentView(box);
+        d.setCancelable(false);
+        d.setCanceledOnTouchOutside(false);
+        dlDialog = d;
+        try { d.show(); } catch (Exception e) { dlDialog = null; }
     }
 
     private int dp(int v) {
