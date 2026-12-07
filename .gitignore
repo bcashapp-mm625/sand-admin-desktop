@@ -1,0 +1,5 @@
+node_modules/
+dist/
+windows-app/node_modules/
+windows-app/dist/
+*.zip

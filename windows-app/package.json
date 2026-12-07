@@ -1,1 +1,30 @@
-{"name":"sand-admin-desktop","version":"1.0.0","description":"SAND admin panel desktop app","main":"main.js","author":"SAND","license":"UNLICENSED","private":true,"dependencies":{"@electron/packager":"^18.3.6","electron":"^33.2.1"}}
+{
+  "name": "sand-admin-desktop",
+  "productName": "SAND Admin",
+  "version": "2.0.0",
+  "description": "SAND admin panel - Windows desktop app",
+  "main": "main.js",
+  "author": "SAND",
+  "build": {
+    "appId": "com.sandstore.admin.desktop",
+    "productName": "SAND Admin",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "preload.js", "assets/**/*", "icon.ico", "package.json"],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "SAND Admin",
+      "artifactName": "SAND-Admin-Setup-${version}.exe",
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "devDependencies": { "electron": "31.7.7", "electron-builder": "25.1.8" }
+}
