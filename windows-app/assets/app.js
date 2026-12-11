@@ -3939,8 +3939,11 @@ async function vStocktake(){var L=await api('/admin/stock-counts');await loadBas
   async function make(start){var n=m.querySelector('#scn').value.trim();if(!n)return toast('اكتب الاسم');
    var sel=m.querySelector('input[name=scp]:checked');var cat=sel&&sel.value==='one'?m.querySelector('#scc').value:null;
    try{var r=await api('/admin/stock-counts',{method:'POST',body:{name:n,category_id:cat,blind:m.querySelector('#scb').checked,notes:m.querySelector('#sct').value.trim()||null}});
-    if(start)await api('/admin/stock-counts/'+r.id+'/start',{method:'POST',body:{}});
-    m.close();openStocktake(r.id)}catch(e){if(e.message==='session_overlap')toast('في جلسة جرد شغالة لنفس النطاق — خلّصها أو ألغيها الأول');else fail(e)}}
+    // the session exists from here on: close the dialog and open it even if starting the count fails,
+    // so he is never left with an error and a session he cannot see.
+    var startErr=null;
+    if(start){try{await api('/admin/stock-counts/'+r.id+'/start',{method:'POST',body:{}})}catch(e){startErr=e}}
+    m.close();openStocktake(r.id).then(function(){if(startErr)fail(startErr)})}catch(e){if(e.message==='session_overlap')toast('في جلسة جرد شغالة لنفس النطاق — خلّصها أو ألغّيها الأول');else fail(e)}}
   m.querySelector('#sdraft').onclick=function(){make(false)};
   m.querySelector('#sgo').onclick=function(){make(true)}};
  var so=$('#sopen');if(so)so.onclick=function(){openStocktake(active[0].id)};
