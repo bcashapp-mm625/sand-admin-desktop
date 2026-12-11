@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Notification, Tray, Menu, nativeImage, protocol } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification, Tray, Menu, nativeImage, protocol, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -193,6 +193,13 @@ app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
 
 app.whenReady().then(() => {
   serve();
+  // Electron refuses camera/microphone requests unless the app answers them. The barcode
+  // scanner needs the camera, so media is allowed and everything else stays denied.
+  try {
+    const ses = session.defaultSession;
+    ses.setPermissionRequestHandler((wc, permission, cb) => cb(permission === 'media' || permission === 'camera'));
+    ses.setPermissionCheckHandler((wc, permission) => permission === 'media' || permission === 'camera');
+  } catch (e) { }
   const hidden = process.argv.includes('--hidden');
   createWindow();
   if (hidden && win) win.hide();
