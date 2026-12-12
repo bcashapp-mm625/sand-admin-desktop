@@ -2197,6 +2197,21 @@ function csvModal(){
  }
  render();
 }
+/* does this order number exist? asked while scanning, so a wrong number is refused
+   on the spot instead of at save time. Cached per number; a failed check returns
+   null and lets the scan through rather than blocking it on a network error. */
+var _ORDEX={};
+async function ordExists(n){
+ var k=String(n||'').trim();if(!k)return false;
+ if(Object.prototype.hasOwnProperty.call(_ORDEX,k))return _ORDEX[k];
+ function hit(list){return (list||[]).some(function(o){return String(o.number)===k})}
+ try{
+  var O=await api('/admin/orders?limit=50&q='+encodeURIComponent(k));
+  if(hit(O)){_ORDEX[k]=true;return true}
+  try{var A=await api('/admin/orders?limit=50&archived=1&q='+encodeURIComponent(k));if(hit(A)){_ORDEX[k]=true;return true}}catch(e2){}
+  _ORDEX[k]=false;return false;
+ }catch(e){return null}
+}
 function ordScanModal(){
  var st='delivered',list=[];
  function norm(code){var n=String(code||'').trim();var mm=/[?&]o=(\d+)/.exec(n);if(mm)n=mm[1];
@@ -2209,6 +2224,10 @@ function ordScanModal(){
    var n=norm(code);
    if(!n)return {ok:false,title:'مش رقم طلب',sub:String(code),primary:{label:'مسح تاني'},ghost:null};
    if(list.indexOf(n)>-1)return {skip:true};   /* counted once, even if the camera keeps seeing it */
+   /* check the order exists before it joins the list, so a wrong number is caught now
+      and not at save time */
+   var ex=await ordExists(n);
+   if(ex===false)return {ok:false,title:'مفيش طلب بالرقم ده',sub:'#'+n,primary:{label:'مسح تاني'},ghost:null};
    list.push(n);
    if(a&&a.setCount)a.setCount(list.length);
    return {ok:true,title:'طلب #'+n,sub:'اتضاف للقائمة',meta:[{k:'العدد',v:list.length},{k:'هيتحول لـ',v:(st==='delivered'?'تم التوصيل':'مرتجع')}],primary:{label:'مسح تاني'},ghost:null};
@@ -2456,6 +2475,8 @@ function ordScanModal(){
    var n=norm(code);
    if(!n)return {ok:false,title:'مش رقم طلب',sub:String(code),primary:{label:'مسح تاني'},ghost:null};
    if(list.indexOf(n)>-1)return {ok:false,title:'الطلب #'+n+' ممسوح قبل كده',sub:'مش هيتحسب مرتين',primary:{label:'مسح تاني'},ghost:null};
+   var ex=await ordExists(n);
+   if(ex===false)return {ok:false,title:'مفيش طلب بالرقم ده',sub:'#'+n,primary:{label:'مسح تاني'},ghost:null};
    list.push(n);
    return {ok:true,title:'طلب #'+n,sub:'اتضاف للقائمة',meta:[{k:'العدد',v:list.length},{k:'هيتحول لـ',v:(st==='delivered'?'تم التوصيل':'مرتجع')}],primary:{label:'مسح تاني'},ghost:null};
   },
@@ -4520,7 +4541,17 @@ async function openStocktake(id){var d=await api('/admin/stock-counts/'+id);var 
        meta:[{k:'العدد المسجّل',v:r.counted_qty},{k:'ممسوح في الجلسة',v:counted}],
        primary:{label:'مسح تاني'},ghost:{label:'تم',fn:function(a){a.close()}}};
      }catch(e){
-      return {ok:false,title:'الباركود مش موجود في الجلسة دي',sub:String(code),primary:{label:'مسح تاني'},ghost:{label:'تم',fn:function(a){a.close()}}};
+      var er=String((e&&e.error)||'');
+      /* the API already tells these apart: not_found = no such product at all,
+         not_in_scope = the product exists but this count session does not include it */
+      if(er==='not_in_scope'){
+       var pp=null;try{pp=await api('/products/barcode/'+encodeURIComponent(code))}catch(x){}
+       return {ok:false,title:'المنتج موجود بس مش ضمن جرد الجلسة دي',sub:(pp&&pp.name?pp.name+' — ':'')+String(code),
+        primary:{label:'مسح تاني'},
+        ghost:pp?{label:'افتح المنتج',fn:async function(a){a.close();try{PR=await api('/admin/products')}catch(x){}editProduct(pp.id)}}:{label:'تم',fn:function(a){a.close()}}};
+      }
+      if(er==='not_found')return {ok:false,title:'مفيش منتج بالباركود ده في المخزن',sub:String(code),primary:{label:'مسح تاني'},ghost:{label:'إدخال يدوي',fn:function(a){var b=a.el.querySelector('[data-manual]');if(b)b.click()}}};
+      return {ok:false,title:'مقدرناش نسجّل الصنف ده',sub:String(code)+(er?' ('+er+')':''),primary:{label:'مسح تاني'},ghost:{label:'تم',fn:function(a){a.close()}}};
      }
     }
    });
