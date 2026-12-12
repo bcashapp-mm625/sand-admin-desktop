@@ -1,17 +1,33 @@
 {
   "name": "sand-admin-desktop",
   "productName": "SAND Admin",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "SAND admin panel - Windows desktop app",
   "main": "main.js",
   "author": "SAND",
   "build": {
     "appId": "com.sandstore.admin.desktop",
     "productName": "SAND Admin",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "preload.js", "assets/**/*", "icon.ico", "package.json"],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "assets/**/*",
+      "icon.ico",
+      "package.json"
+    ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "icon.ico",
       "signAndEditExecutable": false
     },
@@ -26,5 +42,8 @@
       "deleteAppDataOnUninstall": false
     }
   },
-  "devDependencies": { "electron": "31.7.7", "electron-builder": "25.1.8" }
+  "devDependencies": {
+    "electron": "31.7.7",
+    "electron-builder": "25.1.8"
+  }
 }

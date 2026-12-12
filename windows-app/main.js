@@ -93,7 +93,7 @@ async function pollLoop() {
   if (!adminToken) { setTimeout(pollLoop, 3000); return; }
   try {
     const q = lastEventId === null ? '' : '&since=' + encodeURIComponent(lastEventId);
-    const r = await fetch(API + '/api/events?wait=25' + q, {
+    const r = await fetch(API + '/api/events' + (q ? '?' + q.slice(1) : ''), {
       headers: { authorization: 'Bearer ' + adminToken, accept: 'application/json' }
     });
     if (r.status === 401) { adminToken = ''; }
@@ -108,7 +108,8 @@ async function pollLoop() {
       }
     }
   } catch (e) { }
-  setTimeout(pollLoop, 1500);
+  // one cheap poll every 15s instead of a held-open 25s long-poll that kept a serverless function busy nonstop
+  setTimeout(pollLoop, 15000);
 }
 
 function makeTray() {
